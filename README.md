@@ -4,7 +4,7 @@
 
 Unofficial on-device control software for the [Ajazz AJ139 V2](https://139v2mc.yjx2012.com/) wireless mouse.
 
-This project replaces the vendor web UI with a local Python application built around `hidapi` and Tkinter. It supports direct device configuration, tray battery monitoring, key remapping, and macro management without depending on a browser wrapper.
+This project replaces the vendor web UI with a local Python application built around `hidapi` and CustomTkinter. It supports direct device configuration, tray battery monitoring, key remapping, and macro management without depending on a browser wrapper.
 
 ## Features
 - Status page with firmware, online state, and battery information
@@ -81,8 +81,8 @@ python -m PyInstaller --noconfirm --onefile --windowed main.py
 - Full validation still depends on real hardware testing.
 
 ## Project Files
-- [main.py](/D:/学校/python/AjazzAJ139V2/main.py): entry point
-- [ui_app.py](/D:/学校/python/AjazzAJ139V2/ui_app.py): Tkinter UI and background task handling
-- [ajazz_mouse.py](/D:/学校/python/AjazzAJ139V2/ajazz_mouse.py): HID protocol layer
-- [build.bat](/D:/学校/python/AjazzAJ139V2/build.bat): Windows build helper
-- [requirements.txt](/D:/学校/python/AjazzAJ139V2/requirements.txt): Python dependencies
+- [main.py](./main.py): entry point
+- [ui_app.py](./ui_app.py): CustomTkinter UI and background task handling
+- [ajazz_mouse.py](./ajazz_mouse.py): HID protocol layer
+- [build.bat](./build.bat): Windows build helper
+- [requirements.txt](./requirements.txt): Python dependencies

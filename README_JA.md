@@ -81,8 +81,8 @@ python -m PyInstaller --noconfirm --onefile --windowed main.py
 - 最終的な確認は実機テストが前提です。
 
 ## 主なファイル
-- [main.py](/D:/学校/python/AjazzAJ139V2/main.py): エントリーポイント
-- [ui_app.py](/D:/学校/python/AjazzAJ139V2/ui_app.py): Tkinter UI とバックグラウンド処理
-- [ajazz_mouse.py](/D:/学校/python/AjazzAJ139V2/ajazz_mouse.py): HID プロトコル実装
-- [build.bat](/D:/学校/python/AjazzAJ139V2/build.bat): Windows 用ビルド補助
-- [requirements.txt](/D:/学校/python/AjazzAJ139V2/requirements.txt): 依存関係
+- [main.py](./main.py): エントリーポイント
+- [ui_app.py](./ui_app.py): Tkinter UI とバックグラウンド処理
+- [ajazz_mouse.py](./ajazz_mouse.py): HID プロトコル実装
+- [build.bat](./build.bat): Windows 用ビルド補助
+- [requirements.txt](./requirements.txt): 依存関係

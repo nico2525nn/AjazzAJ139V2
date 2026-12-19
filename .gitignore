@@ -1,4 +1,7 @@
 agents.md
 __pycache__/
+*.py[cod]
 build/
 dist/
+*.exe
+settings.json
