@@ -8,6 +8,7 @@ ui_app.py – AjazzApp メインアプリ (CustomTkinter ネイティブUI化)
 
 import ctypes
 import json
+import logging
 import os
 import threading
 import time
@@ -16,13 +17,17 @@ from copy import deepcopy
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
-try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(1)
-except Exception:
+logger = logging.getLogger(__name__)
+
+if os.name == "nt":
     try:
-        ctypes.windll.user32.SetProcessDPIAware()
-    except Exception:
-        pass
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError) as exc:
+        logger.debug("SetProcessDpiAwareness failed, falling back: %s", exc)
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError) as exc:
+            logger.warning("DPI awareness setup failed: %s", exc)
 
 import customtkinter as ctk
 import pystray
@@ -85,6 +90,7 @@ class AjazzApp(ctk.CTk):
 
         self.config_file = "settings.json"
         self.macro_meta_file = "macro_metadata.json"
+        self._startup_warnings: list[str] = []
         self._load_app_settings()
         self._load_macro_metadata()
 
@@ -118,6 +124,11 @@ class AjazzApp(ctk.CTk):
         self.log_txt = None
         self._build_ttk_styles(base_font_family)
         self._build_ui()
+        for warning in self._startup_warnings:
+            self._append_log(f"Warning: {warning}")
+        if self._startup_warnings:
+            messagebox.showwarning("Warning", "\n\n".join(self._startup_warnings))
+        self._startup_warnings = []
 
         for var in (self.poll_var, self.debounce_var, self.lod_var, self.dpi_idx_var, self.light_var, self.sleep_var):
             var.trace_add("write", lambda *_: self._refresh_dirty_state())
@@ -143,38 +154,90 @@ class AjazzApp(ctk.CTk):
         entry = UI_TEXT.get(key, {})
         return entry.get(self.lang, entry.get("en", key))
 
+    def _warn_startup(self, message: str):
+        logger.warning(message)
+        self._startup_warnings.append(message)
+
+    def _backup_unreadable_file(self, path: str) -> str | None:
+        """Move an unreadable/corrupt data file aside so a later save cannot
+        silently overwrite the only copy of the user's data."""
+        backup = path + ".bak"
+        if os.path.exists(backup):
+            backup = f"{path}.{time.strftime('%Y%m%d%H%M%S')}.bak"
+        try:
+            os.replace(path, backup)
+        except OSError as exc:
+            logger.error("Failed to back up %s: %s", path, exc)
+            return None
+        return backup
+
+    @staticmethod
+    def _write_json_atomic(path: str, data) -> None:
+        tmp_path = path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+
     def _load_app_settings(self):
-        if os.path.exists(self.config_file):
-            try:
-                with open(self.config_file, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                self.lang = cfg.get("lang", "ja")
-                self.theme_name = cfg.get("theme", "dark")
-            except Exception:
-                self.lang = "ja"
-                self.theme_name = "dark"
+        if not os.path.exists(self.config_file):
+            return
+        try:
+            with open(self.config_file, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if not isinstance(cfg, dict):
+                raise ValueError("settings root is not an object")
+            self.lang = cfg.get("lang", "ja")
+            self.theme_name = cfg.get("theme", "dark")
+        except (OSError, ValueError) as exc:
+            backup = self._backup_unreadable_file(self.config_file)
+            self._warn_startup(
+                f"Could not read {self.config_file} ({exc}); using defaults."
+                + (f" Original moved to {backup}." if backup else "")
+            )
+            self.lang = "ja"
+            self.theme_name = "dark"
 
     def _save_app_settings(self):
         try:
-            with open(self.config_file, "w", encoding="utf-8") as f:
-                json.dump({"lang": self.lang, "theme": self.theme_name}, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
+            self._write_json_atomic(
+                self.config_file, {"lang": self.lang, "theme": self.theme_name}
+            )
+        except OSError as exc:
+            logger.error("Failed to save %s: %s", self.config_file, exc)
+            self._append_log(f"Error: failed to save {self.config_file}: {exc}")
 
     def _load_macro_metadata(self):
-        if os.path.exists(self.macro_meta_file):
-            try:
-                with open(self.macro_meta_file, "r", encoding="utf-8") as f:
-                    self._macro_metadata = json.load(f)
-            except Exception:
-                self._macro_metadata = {"names": {}}
+        if not os.path.exists(self.macro_meta_file):
+            return
+        try:
+            with open(self.macro_meta_file, "r", encoding="utf-8") as f:
+                metadata = json.load(f)
+            if not isinstance(metadata, dict) or not isinstance(
+                metadata.get("names", {}), dict
+            ):
+                raise ValueError("macro metadata has unexpected structure")
+            metadata.setdefault("names", {})
+            self._macro_metadata = metadata
+        except (OSError, ValueError) as exc:
+            backup = self._backup_unreadable_file(self.macro_meta_file)
+            self._warn_startup(
+                f"Could not read {self.macro_meta_file} ({exc}); macro names "
+                "start empty."
+                + (f" Original moved to {backup}." if backup else "")
+            )
+            self._macro_metadata = {"names": {}}
 
     def _save_macro_metadata(self):
         try:
-            with open(self.macro_meta_file, "w", encoding="utf-8") as f:
-                json.dump(self._macro_metadata, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
+            self._write_json_atomic(self.macro_meta_file, self._macro_metadata)
+        except OSError as exc:
+            logger.error("Failed to save %s: %s", self.macro_meta_file, exc)
+            self._append_log(f"Error: failed to save {self.macro_meta_file}: {exc}")
+            messagebox.showerror(
+                "Error", f"Failed to save {self.macro_meta_file}: {exc}"
+            )
 
     # ══════════════════════════════════════════════════════════════════
     # テーマ・スタイリング
@@ -248,8 +311,8 @@ class AjazzApp(ctk.CTk):
             value = ctypes.c_int(1 if dark else 0)
             for attr in (20, 19):
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), ctypes.sizeof(value))
-        except Exception:
-            pass
+        except (AttributeError, OSError, tk.TclError) as exc:
+            logger.debug("Window chrome setup failed: %s", exc)
 
     # ══════════════════════════════════════════════════════════════════
     # UI構築
@@ -576,8 +639,8 @@ class AjazzApp(ctk.CTk):
                 widget.configure(border_color=dirty_color if dirty else normal_border, border_width=2 if dirty else 1)
             elif widget_type == "label":
                 widget.configure(text_color=dirty_color if dirty else ("gray10", "gray90"))
-        except Exception:
-            pass
+        except tk.TclError as exc:
+            logger.debug("Dirty-state styling failed: %s", exc)
 
     def _refresh_dirty_state(self):
         perf_saved = self._saved_perf_snapshot()
@@ -854,7 +917,8 @@ class AjazzApp(ctk.CTk):
         if hasattr(self, "macro_tab"): self.macro_tab.hide_progress()
 
     def _append_log(self, text: str):
-        if hasattr(self, "log_txt") and self.log_txt.winfo_exists():
+        log_txt = getattr(self, "log_txt", None)
+        if log_txt is not None and log_txt.winfo_exists():
             self.log_txt.configure(state="normal")
             self.log_txt.insert(tk.END, text + "\n")
             self.log_txt.see(tk.END)
@@ -874,7 +938,7 @@ class AjazzApp(ctk.CTk):
         draw.ellipse([2, 2, w - 2, h - 2], fill=bg, outline="white")
         text = "--" if battery_perc < 0 else str(battery_perc)
         try: font = ImageFont.truetype("arial.ttf", 36)
-        except Exception: font = ImageFont.load_default()
+        except OSError: font = ImageFont.load_default()
         try: l, t, r, b = draw.textbbox((0, 0), text, font=font); tw, th = r - l, b - t
         except AttributeError: tw, th = draw.textsize(text, font=font)
         draw.text(((w - tw) // 2, (h - th) // 2 - 2), text, fill=fg, font=font)
@@ -895,7 +959,12 @@ class AjazzApp(ctk.CTk):
                     elif self._last_tray_battery != -1:
                         self._last_tray_battery = -1
                         icon.icon = self._create_image(-1)
-                except Exception: pass
+                except Exception as exc:
+                    if not getattr(self, "_tray_error_logged", False):
+                        logger.warning("Tray monitor update failed: %s", exc)
+                        self._tray_error_logged = True
+                else:
+                    self._tray_error_logged = False
                 time.sleep(10)
         self.tray_icon.run(setup)
 

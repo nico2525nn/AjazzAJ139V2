@@ -2,6 +2,7 @@
 ui_macro.py – Macro タブのウィジェットとロジック (CustomTkinter化)
 """
 
+import logging
 import time
 import tkinter as tk
 from copy import deepcopy
@@ -26,6 +27,8 @@ from constants import (
     MOUSE_NAME_TO_CODE,
 )
 from ui_helpers import clone_binding, resolve_binding_name, resolve_macro_event_name
+
+logger = logging.getLogger(__name__)
 
 
 class MacroTab:
@@ -369,7 +372,8 @@ class MacroTab:
                 self.macro_delay_var.set(
                     str(self.app.macro_profiles[self.selected_macro_slot].list[self.selected_macro_event_index].delay)
                 )
-            except Exception:
+            except (ValueError, IndexError) as exc:
+                logger.debug("Stale macro event selection cleared: %s", exc)
                 self.selected_macro_event_index = None
 
     # ──────────────────────────────── インラインエディタ ──────────────────────

@@ -2,6 +2,7 @@
 ui_keymapping.py – Key Mapping タブのウィジェットとロジック (CustomTkinter化)
 """
 
+import logging
 import tkinter as tk
 from tkinter import messagebox
 
@@ -17,6 +18,8 @@ from constants import (
     MOUSE_PRESETS,
 )
 from ui_helpers import clone_binding, modifier_names, resolve_binding_name
+
+logger = logging.getLogger(__name__)
 
 
 class KeyMappingTab:
@@ -121,11 +124,19 @@ class KeyMappingTab:
         self.keys_presets_title.pack(anchor="w", pady=(0, 10))
 
         self.keys_preset_tabview = ctk.CTkTabview(inner_preset, corner_radius=10)
-        try:
-            # 内部のセグメントボタンに対してフォントを適用
-            self.keys_preset_tabview._segmented_button.configure(font=self.app.font_main)
-        except Exception:
-            pass
+        # CTkTabview has no public API for the segmented-button font, so this
+        # uses a private attribute; warn instead of failing silently if a
+        # CustomTkinter update removes it.
+        segmented_button = getattr(self.keys_preset_tabview, "_segmented_button", None)
+        if segmented_button is None:
+            logger.warning(
+                "CTkTabview._segmented_button not found; tab font not applied"
+            )
+        else:
+            try:
+                segmented_button.configure(font=self.app.font_main)
+            except tk.TclError as exc:
+                logger.warning("Failed to set tab font: %s", exc)
         self.keys_preset_tabview.pack(fill="both", expand=True)
 
         self.keys_keyboard_tab = self.keys_preset_tabview.add("Keyboard")
@@ -270,12 +281,32 @@ class KeyMappingTab:
         # CTkTabview doesn't have an easy way to rename tabs once created without recreating or accessing inner dict
         # So we keep it English or try internal accesses. Skipping Tabview rename for simplicity, or we can clear and add.
         # It's an acceptable compromise to leave it English / setup once, but let's try internal rename if possible.
-        try:
-            self.keys_preset_tabview._segmented_button._buttons_dict["Keyboard"].configure(text=t("keys_keyboard"))
-            self.keys_preset_tabview._segmented_button._buttons_dict["Media"].configure(text=t("keys_media"))
-            self.keys_preset_tabview._segmented_button._buttons_dict["Mouse"].configure(text=t("keys_mouse"))
-        except Exception:
-            pass
+        # No public CTkTabview API renames tabs; private-attribute access is
+        # unavoidable here, so surface failures in the log instead of hiding
+        # them (tabs then stay in English).
+        buttons = getattr(
+            getattr(self.keys_preset_tabview, "_segmented_button", None),
+            "_buttons_dict",
+            None,
+        )
+        if buttons is None:
+            logger.warning(
+                "CTkTabview segmented buttons not found; tab names not localized"
+            )
+        else:
+            for tab_name, key in (
+                ("Keyboard", "keys_keyboard"),
+                ("Media", "keys_media"),
+                ("Mouse", "keys_mouse"),
+            ):
+                button = buttons.get(tab_name)
+                if button is None:
+                    logger.warning("Tab button %r not found; not localized", tab_name)
+                    continue
+                try:
+                    button.configure(text=t(key))
+                except tk.TclError as exc:
+                    logger.warning("Failed to rename tab %r: %s", tab_name, exc)
 
         self.capture_hint_label.configure(text=t("keys_capture"))
         self.key_macro_profile_label.configure(text=t("keys_macro_profile"))
